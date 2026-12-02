@@ -1,5 +1,6 @@
 import 'package:dnd_ficha_app/core/extensions/context_extensions.dart';
 import 'package:dnd_ficha_app/core/theme/app_colors.dart';
+import 'package:dnd_ficha_app/features/character/application/providers/character_providers.dart';
 import 'package:dnd_ficha_app/features/character/application/providers/language_providers.dart';
 import 'package:dnd_ficha_app/features/character/application/use_cases/character/manage_character_languages.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/character.dart';
@@ -35,36 +36,45 @@ class _EditLanguagesPageState extends ConsumerState<EditLanguagesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final catalogAsync = ref.watch(languageCatalogProvider);
-    final resolvedAsync = ref.watch(
-      resolvedLanguagesProvider(widget.character),
+    final characterAsync = ref.watch(
+      characterByIdProvider(widget.character.id),
     );
+    final character = characterAsync.value ?? widget.character;
+    final catalogAsync = ref.watch(languageCatalogProvider);
+    final resolvedAsync = ref.watch(resolvedLanguagesProvider(character));
 
     return Scaffold(
       appBar: AppBar(title: const Text('Idiomas')),
       body: catalogAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text('Erro ao carregar o catálogo de idiomas: $error'),
-          ),
-        ),
-        data: (catalog) => resolvedAsync.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, _) => Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text('Erro ao resolver os idiomas: $error'),
+        error:
+            (error, _) => Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text('Erro ao carregar o catálogo de idiomas: $error'),
+              ),
             ),
-          ),
-          data: (resolved) => _body(catalog, resolved),
-        ),
+        data:
+            (catalog) => resolvedAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error:
+                  (error, _) => Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text('Erro ao resolver os idiomas: $error'),
+                    ),
+                  ),
+              data: (resolved) => _body(catalog, resolved, character),
+            ),
       ),
     );
   }
 
-  Widget _body(LanguageCatalog catalog, ResolvedLanguages resolved) {
+  Widget _body(
+    LanguageCatalog catalog,
+    ResolvedLanguages resolved,
+    Character character,
+  ) {
     final text = Theme.of(context).textTheme;
 
     // Trocou raça, classe ou antecedente desde a última visita: as escolhas
@@ -72,7 +82,7 @@ class _EditLanguagesPageState extends ConsumerState<EditLanguagesPage> {
     if (!_reconciled && resolved.droppedSelections.isNotEmpty) {
       _reconciled = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _reconcile();
+        if (mounted) _reconcile(character);
       });
     }
 
@@ -93,21 +103,29 @@ class _EditLanguagesPageState extends ConsumerState<EditLanguagesPage> {
         LanguageSelectionForm(
           catalog: catalog,
           resolved: resolved,
-          onChoose: (slot, languageId) => _choose(slot.id, languageId),
+          onChoose:
+              (slot, languageId, includeGated) =>
+                  _choose(character, slot.id, languageId, includeGated),
           onClear: (slot) => _clear(slot.id),
         ),
       ],
     );
   }
 
-  Future<void> _choose(String slotId, String languageId) async {
-    await _run((manager, catalog, sources) {
+  Future<void> _choose(
+    Character character,
+    String slotId,
+    String languageId,
+    bool includeGated,
+  ) async {
+    await _run(character, (manager, catalog, sources) {
       return manager.choose(
         characterId: widget.character.id,
         slotId: slotId,
         languageId: languageId,
         catalog: catalog,
         sources: sources,
+        includeGated: includeGated,
       );
     });
   }
@@ -116,10 +134,9 @@ class _EditLanguagesPageState extends ConsumerState<EditLanguagesPage> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      await ref.read(manageCharacterLanguagesProvider).clearSlot(
-            characterId: widget.character.id,
-            slotId: slotId,
-          );
+      await ref
+          .read(manageCharacterLanguagesProvider)
+          .clearSlot(characterId: widget.character.id, slotId: slotId);
     } catch (error) {
       _notify('Não deu para liberar a vaga: $error');
     } finally {
@@ -127,14 +144,14 @@ class _EditLanguagesPageState extends ConsumerState<EditLanguagesPage> {
     }
   }
 
-  Future<void> _reconcile() async {
+  Future<void> _reconcile(Character character) async {
     try {
       final catalog = await ref.read(languageCatalogProvider.future);
-      final bundle = await ref.read(
-        languageSourcesProvider(widget.character).future,
-      );
+      final bundle = await ref.read(languageSourcesProvider(character).future);
 
-      final removed = await ref.read(manageCharacterLanguagesProvider).reconcile(
+      final removed = await ref
+          .read(manageCharacterLanguagesProvider)
+          .reconcile(
             characterId: widget.character.id,
             catalog: catalog,
             sources: bundle.sources,
@@ -157,20 +174,20 @@ class _EditLanguagesPageState extends ConsumerState<EditLanguagesPage> {
   }
 
   Future<void> _run(
+    Character character,
     Future<void> Function(
       ManageCharacterLanguages manager,
       LanguageCatalog catalog,
       List<LanguageGrantSource> sources,
-    ) action,
+    )
+    action,
   ) async {
     if (_busy) return;
     setState(() => _busy = true);
 
     try {
       final catalog = await ref.read(languageCatalogProvider.future);
-      final bundle = await ref.read(
-        languageSourcesProvider(widget.character).future,
-      );
+      final bundle = await ref.read(languageSourcesProvider(character).future);
 
       await action(
         ref.read(manageCharacterLanguagesProvider),
@@ -180,9 +197,10 @@ class _EditLanguagesPageState extends ConsumerState<EditLanguagesPage> {
     } catch (error) {
       // `ArgumentError` traz a frase do domínio pronta; mostrar só ela evita
       // despejar o nome da classe de exceção na cara do jogador.
-      final message = error is ArgumentError
-          ? '${error.message}'
-          : 'Não deu para gravar o idioma: $error';
+      final message =
+          error is ArgumentError
+              ? '${error.message}'
+              : 'Não deu para gravar o idioma: $error';
       _notify(message);
     } finally {
       if (mounted) setState(() => _busy = false);

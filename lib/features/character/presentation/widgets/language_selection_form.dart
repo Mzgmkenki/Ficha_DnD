@@ -28,7 +28,8 @@ class LanguageSelectionForm extends StatefulWidget {
   final ResolvedLanguages resolved;
 
   /// Chamado com a vaga e o idioma escolhido.
-  final void Function(LanguageSlot slot, String languageId) onChoose;
+  final void Function(LanguageSlot slot, String languageId, bool includeGated)
+  onChoose;
 
   /// Chamado quando a vaga é liberada.
   final void Function(LanguageSlot slot) onClear;
@@ -66,17 +67,13 @@ class _LanguageSelectionFormState extends State<LanguageSelectionForm> {
             if (resolved.automatic.isEmpty)
               Text(
                 'Nenhuma das suas origens concede idioma automaticamente.',
-                style: text.bodySmall?.copyWith(
-                  color: AppColors.onDarkVariant,
-                ),
+                style: text.bodySmall?.copyWith(color: AppColors.onDarkVariant),
               )
             else ...[
               Text(
                 'Concedidos pela sua origem. Não podem ser removidos enquanto '
                 'a fonte estiver ativa.',
-                style: text.bodySmall?.copyWith(
-                  color: AppColors.onDarkVariant,
-                ),
+                style: text.bodySmall?.copyWith(color: AppColors.onDarkVariant),
               ),
               const SizedBox(height: 6),
               for (final language in resolved.automatic)
@@ -100,9 +97,10 @@ class _LanguageSelectionFormState extends State<LanguageSelectionForm> {
               style: text.bodyMedium?.copyWith(
                 // Mesma régua do resto da criação: vermelho enquanto falta,
                 // neutro quando fecha.
-                color: resolved.hasPendingChoices
-                    ? AppColors.error
-                    : AppColors.onDarkVariant,
+                color:
+                    resolved.hasPendingChoices
+                        ? AppColors.error
+                        : AppColors.onDarkVariant,
               ),
             ),
             if (resolved.hasPendingChoices) ...[
@@ -158,7 +156,7 @@ class _LanguageSelectionFormState extends State<LanguageSelectionForm> {
       return;
     }
 
-    widget.onChoose(slot, picked);
+    widget.onChoose(slot, picked, _includeGated);
   }
 }
 
@@ -262,10 +260,7 @@ class _SlotTile extends StatelessWidget {
       key: ValueKey('language-slot-${slot.id}'),
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 4,
-        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         title: Text(
           chosen?.name ?? slot.label,
           style: text.bodyLarge?.copyWith(
@@ -282,21 +277,23 @@ class _SlotTile extends StatelessWidget {
                     ? 'Nenhuma opção disponível para esta vaga.'
                     : '$available opção(ões) disponível(is).',
                 style: text.bodySmall?.copyWith(
-                  color: available == 0
-                      ? AppColors.error
-                      : AppColors.onDarkVariant,
+                  color:
+                      available == 0
+                          ? AppColors.error
+                          : AppColors.onDarkVariant,
                 ),
               ),
           ],
         ),
-        trailing: chosen == null
-            ? const Icon(Icons.add_circle_outline)
-            : IconButton(
-                key: ValueKey('language-clear-${slot.id}'),
-                tooltip: 'Liberar a vaga',
-                onPressed: onClear,
-                icon: const Icon(Icons.close),
-              ),
+        trailing:
+            chosen == null
+                ? const Icon(Icons.add_circle_outline)
+                : IconButton(
+                  key: ValueKey('language-clear-${slot.id}'),
+                  tooltip: 'Liberar a vaga',
+                  onPressed: onClear,
+                  icon: const Icon(Icons.close),
+                ),
         onTap: available == 0 && chosen == null ? null : onPick,
       ),
     );
@@ -322,12 +319,13 @@ Future<String?> showLanguagePickerSheet({
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (sheetContext) => _LanguagePickerSheet(
-      slot: slot,
-      catalog: catalog,
-      resolved: resolved,
-      includeGated: includeGated,
-    ),
+    builder:
+        (sheetContext) => _LanguagePickerSheet(
+          slot: slot,
+          catalog: catalog,
+          resolved: resolved,
+          includeGated: includeGated,
+        ),
   );
 }
 
@@ -403,64 +401,66 @@ class _LanguagePickerSheetState extends State<_LanguagePickerSheet> {
           ),
           const SizedBox(height: 8),
           Flexible(
-            child: options.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 24),
-                    child: Text(
-                      'Nenhum idioma corresponde à busca.',
-                      style: text.bodySmall,
-                    ),
-                  )
-                : ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: options.length,
-                    itemBuilder: (context, index) {
-                      final option = options[index];
+            child:
+                options.isEmpty
+                    ? Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
+                      child: Text(
+                        'Nenhum idioma corresponde à busca.',
+                        style: text.bodySmall,
+                      ),
+                    )
+                    : ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: options.length,
+                      itemBuilder: (context, index) {
+                        final option = options[index];
 
-                      return ListTile(
-                        key: ValueKey(
-                          'language-option-${option.language.id}',
-                        ),
-                        enabled: option.isEnabled,
-                        selected: option.isSelected,
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(option.language.displayName),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(option.details, style: text.bodySmall),
-                            // O motivo do bloqueio aparece junto da opção, e
-                            // não num aviso solto: é onde o jogador está
-                            // olhando quando a opção não responde.
-                            if (option.blockReason case final reason?)
-                              Text(
-                                reason,
-                                style: text.bodySmall?.copyWith(
-                                  color: AppColors.error,
+                        return ListTile(
+                          key: ValueKey(
+                            'language-option-${option.language.id}',
+                          ),
+                          enabled: option.isEnabled,
+                          selected: option.isSelected,
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(option.language.displayName),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(option.details, style: text.bodySmall),
+                              // O motivo do bloqueio aparece junto da opção, e
+                              // não num aviso solto: é onde o jogador está
+                              // olhando quando a opção não responde.
+                              if (option.blockReason case final reason?)
+                                Text(
+                                  reason,
+                                  style: text.bodySmall?.copyWith(
+                                    color: AppColors.error,
+                                  ),
                                 ),
-                              ),
-                          ],
-                        ),
-                        trailing: option.isSelected
-                            ? const Icon(Icons.check)
-                            : null,
-                        onTap: option.isEnabled
-                            ? () => Navigator.of(context).pop(
-                                  option.language.id,
-                                )
-                            : null,
-                      );
-                    },
-                  ),
+                            ],
+                          ),
+                          trailing:
+                              option.isSelected
+                                  ? const Icon(Icons.check)
+                                  : null,
+                          onTap:
+                              option.isEnabled
+                                  ? () => Navigator.of(
+                                    context,
+                                  ).pop(option.language.id)
+                                  : null,
+                        );
+                      },
+                    ),
           ),
           if (chosenId != null) ...[
             const SizedBox(height: 8),
             TextButton.icon(
               key: const ValueKey('language-picker-clear'),
-              onPressed: () => Navigator.of(context).pop(
-                languagePickerClearValue,
-              ),
+              onPressed:
+                  () => Navigator.of(context).pop(languagePickerClearValue),
               icon: const Icon(Icons.close),
               label: const Text('Liberar esta vaga'),
             ),

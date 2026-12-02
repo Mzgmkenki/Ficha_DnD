@@ -2244,7 +2244,7 @@ class _CharacterCreationPageState extends ConsumerState<CharacterCreationPage> {
       LanguageSelectionForm(
         catalog: catalog,
         resolved: resolved,
-        onChoose: (slot, languageId) {
+        onChoose: (slot, languageId, includeGated) {
           setState(() {
             _languagePicks = LanguageSelection.choose(
               current: _languagePicks,
@@ -2252,6 +2252,7 @@ class _CharacterCreationPageState extends ConsumerState<CharacterCreationPage> {
               languageId: languageId,
               catalog: catalog,
               resolved: resolved,
+              includeGated: includeGated,
             );
           });
         },
