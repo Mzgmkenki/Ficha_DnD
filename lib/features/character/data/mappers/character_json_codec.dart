@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dnd_ficha_app/features/character/domain/entities/ability_score_improvement.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/ability_scores.dart';
+import 'package:dnd_ficha_app/features/character/domain/entities/background_personality_choice.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/character.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/character_class_mechanic.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/character_eldritch_invocation.dart';
@@ -15,9 +16,11 @@ import 'package:dnd_ficha_app/features/character/domain/entities/character_weapo
 import 'package:dnd_ficha_app/features/character/domain/entities/class_level.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/combat_stats.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/currency.dart';
+import 'package:dnd_ficha_app/features/character/domain/entities/currency_grant.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/custom_background.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/death_saves.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/hit_points.dart';
+import 'package:dnd_ficha_app/features/character/domain/entities/inventory_item.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/saving_throw_proficiencies.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/skill_proficiencies.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/skill_proficiency_grant.dart';
@@ -28,10 +31,12 @@ import 'package:dnd_ficha_app/features/character/domain/value_objects/ability.da
 import 'package:dnd_ficha_app/features/character/domain/value_objects/alignment.dart';
 import 'package:dnd_ficha_app/features/character/domain/value_objects/condition.dart';
 import 'package:dnd_ficha_app/features/character/domain/value_objects/grant_source.dart';
+import 'package:dnd_ficha_app/features/character/domain/value_objects/item_category.dart';
 import 'package:dnd_ficha_app/features/character/domain/value_objects/magic_item_bonus.dart';
 import 'package:dnd_ficha_app/features/character/domain/value_objects/proficiency_level.dart';
 import 'package:dnd_ficha_app/features/character/domain/value_objects/skill.dart';
 import 'package:dnd_ficha_app/features/character/domain/value_objects/spellcasting_type.dart';
+import 'package:dnd_ficha_app/features/compendium/domain/entities/background_personality.dart';
 
 /// Erro de leitura de uma ficha exportada, com mensagem pronta para a tela.
 class CharacterImportException implements Exception {
@@ -51,7 +56,7 @@ class CharacterJsonCodec {
   const CharacterJsonCodec._();
 
   /// Versão do formato de arquivo (não confundir com o schema do banco).
-  static const int formatVersion = 1;
+  static const int formatVersion = 2;
 
   static const String _formatKey = 'format';
   static const String _versionKey = 'version';
@@ -217,6 +222,9 @@ class CharacterJsonCodec {
       'weapons': [
         for (final weapon in character.weapons)
           <String, dynamic>{
+            // Identificador local usado somente para religar o inventário à
+            // arma quando a ficha for importada em outro banco.
+            'localId': weapon.localId,
             'weaponId': weapon.weaponId,
             'name': weapon.name,
             'quantity': weapon.quantity,
@@ -237,9 +245,37 @@ class CharacterJsonCodec {
             'grantRef': weapon.grantRef,
           },
       ],
+      'inventory': [
+        for (final item in character.inventory)
+          <String, dynamic>{
+            'itemId': item.itemId,
+            'name': item.name,
+            'quantity': item.quantity,
+            'description': item.description,
+            'weight': item.weight,
+            'category': item.category.id,
+            'equipped': item.equipped,
+            'note': item.note,
+            'isCustom': item.isCustom,
+            'source': item.source.id,
+            'sourceId': item.sourceId,
+            'sourceLabel': item.sourceLabel,
+            'grantedAtCreation': item.grantedAtCreation,
+            'grantedQuantity': item.grantedQuantity,
+            'manuallyEdited': item.manuallyEdited,
+            'grantRef': item.grantRef,
+            'armorStrengthRequirement': item.armorStrengthRequirement,
+            'armorStealthDisadvantage': item.armorStealthDisadvantage,
+            'armorMagicBonus': item.armorMagicBonus,
+            'linkedWeaponLocalId': item.linkedWeaponLocalId,
+            'linkedMagicItemLocalId': item.linkedMagicItemLocalId,
+          },
+      ],
       'magicItems': [
         for (final item in character.magicItems)
           <String, dynamic>{
+            // Mesma referência temporária usada pelos vínculos do inventário.
+            'localId': item.localId,
             'name': item.name,
             'description': item.description,
             'charges': item.charges,
@@ -397,6 +433,30 @@ class CharacterJsonCodec {
         'gold': character.currency.gold,
         'platinum': character.currency.platinum,
       },
+      'currencyGrants': [
+        for (final grant in character.currencyGrants)
+          <String, dynamic>{
+            'source': grant.source.id,
+            'sourceId': grant.sourceId,
+            'sourceLabel': grant.sourceLabel,
+            'grantedAtCreation': grant.grantedAtCreation,
+            'currency': <String, dynamic>{
+              'copper': grant.currency.copper,
+              'silver': grant.currency.silver,
+              'electrum': grant.currency.electrum,
+              'gold': grant.currency.gold,
+              'platinum': grant.currency.platinum,
+            },
+          },
+      ],
+      'backgroundPersonalityChoices': [
+        for (final choice in character.backgroundPersonalityChoices)
+          <String, dynamic>{
+            'category': choice.category.id,
+            'optionId': choice.optionId,
+            'customText': choice.customText,
+          },
+      ],
       'createdAt': character.createdAt.toIso8601String(),
       'updatedAt': character.updatedAt.toIso8601String(),
     };
@@ -459,6 +519,7 @@ class CharacterJsonCodec {
       skillProficiencyGrants: _parseSkillGrants(map['skillGrants']),
       spells: _parseSpells(map['spells']),
       weapons: _parseWeapons(map['weapons']),
+      inventory: _parseInventory(map['inventory']),
       magicItems: _parseMagicItems(map['magicItems']),
       feats: _parseFeats(map['feats']),
       abilityImprovements: _parseAbilityImprovements(
@@ -484,6 +545,10 @@ class CharacterJsonCodec {
       alignment: CharacterAlignment.fromId(_asString(map['alignment'])),
       deathSaves: _parseDeathSaves(map['deathSaves']),
       currency: _parseCurrency(map['currency']),
+      currencyGrants: _parseCurrencyGrants(map['currencyGrants']),
+      backgroundPersonalityChoices: _parseBackgroundPersonalityChoices(
+        map['backgroundPersonalityChoices'],
+      ),
       // Importar cria uma ficha nova: a data de criação é a de agora, mas a
       // original fica preservada se estiver no arquivo.
       createdAt: newId == null ? (_parseDate(map['createdAt']) ?? now) : now,
@@ -934,7 +999,7 @@ class CharacterJsonCodec {
 
       result.add(
         CharacterWeapon(
-          localId: null,
+          localId: _asInt(map['localId']),
           weaponId: weaponId,
           name: _asString(map['name']),
           // Arquivo exportado antes da quantidade existir não declara o campo:
@@ -956,6 +1021,47 @@ class CharacterJsonCodec {
           grantedQuantity: _asInt(map['grantedQuantity']),
           manuallyEdited: _asBool(map['manuallyEdited']),
           grantRef: _asString(map['grantRef']),
+        ),
+      );
+    }
+
+    return result;
+  }
+
+  static List<InventoryItem> _parseInventory(Object? raw) {
+    final result = <InventoryItem>[];
+
+    for (final item in _asList(raw)) {
+      final map = _asMap(item);
+      final name = _asString(map['name'])?.trim();
+      if (name == null || name.isEmpty) continue;
+
+      result.add(
+        InventoryItem(
+          itemId: _asString(map['itemId']),
+          name: name,
+          quantity: (_asInt(map['quantity']) ?? 1).clamp(0, 999999),
+          description: _asString(map['description']) ?? '',
+          weight: _asDouble(map['weight']),
+          category: ItemCategory.fromIdOrOther(_asString(map['category'])),
+          equipped: _asBool(map['equipped']),
+          note: _asString(map['note']) ?? '',
+          isCustom: _asBool(map['isCustom']),
+          source: GrantSource.fromIdOrManual(_asString(map['source'])),
+          sourceId: _asString(map['sourceId']),
+          sourceLabel: _asString(map['sourceLabel']),
+          grantedAtCreation: _asBool(map['grantedAtCreation']),
+          grantedQuantity: _asInt(map['grantedQuantity']),
+          manuallyEdited: _asBool(map['manuallyEdited']),
+          grantRef: _asString(map['grantRef']),
+          armorStrengthRequirement: _asInt(map['armorStrengthRequirement']),
+          armorStealthDisadvantage:
+              map['armorStealthDisadvantage'] is bool
+                  ? map['armorStealthDisadvantage'] as bool
+                  : null,
+          armorMagicBonus: (_asInt(map['armorMagicBonus']) ?? 0).clamp(-20, 20),
+          linkedWeaponLocalId: _asInt(map['linkedWeaponLocalId']),
+          linkedMagicItemLocalId: _asInt(map['linkedMagicItemLocalId']),
         ),
       );
     }
@@ -1019,7 +1125,7 @@ class CharacterJsonCodec {
           result.add(
             CharacterMagicItem(
               // O localId é do banco: quem grava é o repositório.
-              localId: 0,
+              localId: _asInt(map['localId']) ?? 0,
               name: name,
               description: _asString(map['description']) ?? '',
               charges: _asInt(map['charges']),
@@ -1047,7 +1153,7 @@ class CharacterJsonCodec {
       // dois.
       result.add(
         CharacterMagicItem.fromLegacyBonuses(
-          localId: 0,
+          localId: _asInt(map['localId']) ?? 0,
           name: name,
           description: _asString(map['description']) ?? '',
           charges: _asInt(map['charges']),
@@ -1096,6 +1202,62 @@ class CharacterJsonCodec {
       gold: coin('gold'),
       platinum: coin('platinum'),
     );
+  }
+
+  static List<CurrencyGrant> _parseCurrencyGrants(Object? raw) {
+    final result = <CurrencyGrant>[];
+    final seen = <String>{};
+
+    for (final item in _asList(raw)) {
+      final map = _asMap(item);
+      final source = GrantSource.fromId(_asString(map['source']));
+      if (source == null || source == GrantSource.manual) continue;
+
+      final currency = _parseCurrency(map['currency']);
+      if (currency.isEmpty) continue;
+
+      final grant = CurrencyGrant(
+        source: source,
+        currency: currency,
+        sourceId: _asString(map['sourceId']),
+        sourceLabel: _asString(map['sourceLabel']),
+        grantedAtCreation: _asBool(map['grantedAtCreation']),
+      );
+      if (seen.add(grant.grantKey)) result.add(grant);
+    }
+
+    return result;
+  }
+
+  static List<BackgroundPersonalityChoice> _parseBackgroundPersonalityChoices(
+    Object? raw,
+  ) {
+    final result = <BackgroundPersonalityChoice>[];
+    final seen = <String>{};
+
+    for (final item in _asList(raw)) {
+      final map = _asMap(item);
+      final category = PersonalityCategory.fromId(_asString(map['category']));
+      if (category == null) continue;
+
+      final optionId = _asString(map['optionId'])?.trim();
+      final customText = _asString(map['customText'])?.trim();
+      if ((optionId == null || optionId.isEmpty) &&
+          (customText == null || customText.isEmpty)) {
+        continue;
+      }
+
+      final choice = BackgroundPersonalityChoice(
+        category: category,
+        optionId: optionId == null || optionId.isEmpty ? null : optionId,
+        customText:
+            customText == null || customText.isEmpty ? null : customText,
+      );
+      final key = '${category.id}|${choice.dedupeKey}';
+      if (seen.add(key)) result.add(choice);
+    }
+
+    return result;
   }
 
   static SpellcastingType? _spellcastingTypeFromName(String? value) {

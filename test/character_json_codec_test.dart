@@ -1,23 +1,34 @@
 import 'dart:convert';
 
+import 'package:dnd_ficha_app/core/database/app_database.dart' as db;
+import 'package:dnd_ficha_app/features/character/application/use_cases/character/import_character.dart';
 import 'package:dnd_ficha_app/features/character/data/mappers/character_json_codec.dart';
+import 'package:dnd_ficha_app/features/character/data/repositories/character_repository_impl.dart';
+import 'package:dnd_ficha_app/features/character/domain/entities/background_personality_choice.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/character.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/character_magic_item.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/character_magic_item_spell.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/character_spell.dart';
+import 'package:dnd_ficha_app/features/character/domain/entities/character_weapon.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/class_level.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/combat_stats.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/currency.dart';
+import 'package:dnd_ficha_app/features/character/domain/entities/currency_grant.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/custom_background.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/hit_points.dart';
+import 'package:dnd_ficha_app/features/character/domain/entities/inventory_item.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/saving_throw_proficiencies.dart';
 import 'package:dnd_ficha_app/features/character/domain/entities/skill_proficiency_grant.dart';
 import 'package:dnd_ficha_app/features/character/domain/services/standard_array.dart';
 import 'package:dnd_ficha_app/features/character/domain/value_objects/ability.dart';
 import 'package:dnd_ficha_app/features/character/domain/value_objects/condition.dart';
+import 'package:dnd_ficha_app/features/character/domain/value_objects/grant_source.dart';
+import 'package:dnd_ficha_app/features/character/domain/value_objects/item_category.dart';
 import 'package:dnd_ficha_app/features/character/domain/value_objects/proficiency_level.dart';
 import 'package:dnd_ficha_app/features/character/domain/value_objects/skill.dart';
 import 'package:dnd_ficha_app/features/character/domain/value_objects/spellcasting_type.dart';
+import 'package:dnd_ficha_app/features/compendium/domain/entities/background_personality.dart';
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/character_fixture.dart';
@@ -86,6 +97,14 @@ Character _fullCharacter() {
         notes: 'Favorita',
       ),
     ],
+    weapons: const [
+      CharacterWeapon(
+        localId: 11,
+        weaponId: 'longbow',
+        name: 'Arco de Vex',
+        quantity: 1,
+      ),
+    ],
     magicItems: const [
       CharacterMagicItem(
         localId: 7,
@@ -116,6 +135,45 @@ Character _fullCharacter() {
       gold: 200,
       platinum: 1,
     ),
+    inventory: const [
+      InventoryItem(
+        itemId: 'plate',
+        name: 'Armadura de placas +1',
+        category: ItemCategory.armor,
+        equipped: true,
+        armorStealthDisadvantage: false,
+        armorMagicBonus: 1,
+      ),
+      InventoryItem(
+        name: 'Arco no inventário',
+        category: ItemCategory.weapon,
+        linkedWeaponLocalId: 11,
+      ),
+      InventoryItem(
+        name: 'Cajado no inventário',
+        category: ItemCategory.magic,
+        linkedMagicItemLocalId: 7,
+      ),
+    ],
+    currencyGrants: const [
+      CurrencyGrant(
+        source: GrantSource.background,
+        sourceId: 'custom',
+        sourceLabel: 'Antecedente personalizado',
+        grantedAtCreation: true,
+        currency: Currency(gold: 15),
+      ),
+    ],
+    backgroundPersonalityChoices: const [
+      BackgroundPersonalityChoice(
+        category: PersonalityCategory.trait,
+        optionId: 'bounty_hunter.trait.1',
+      ),
+      BackgroundPersonalityChoice(
+        category: PersonalityCategory.ideal,
+        customText: 'Nunca abandonar um contrato justo.',
+      ),
+    ],
   );
 }
 
@@ -293,6 +351,74 @@ void main() {
       expect(restored.currency.electrum, 3);
       expect(restored.currency.gold, 200);
       expect(restored.currency.platinum, 1);
+    });
+
+    test(
+      'preserva inventário, armadura, origem das moedas e personalidade',
+      () {
+        final restored = CharacterJsonCodec.decode(
+          CharacterJsonCodec.encode(_fullCharacter()),
+        );
+
+        expect(restored.inventory, hasLength(3));
+        final armor = restored.inventory.first;
+        expect(armor.itemId, 'plate');
+        expect(armor.equipped, isTrue);
+        expect(armor.armorStealthDisadvantage, isFalse);
+        expect(armor.armorMagicBonus, 1);
+        expect(restored.inventory[1].linkedWeaponLocalId, 11);
+        expect(restored.inventory[2].linkedMagicItemLocalId, 7);
+
+        expect(restored.currencyGrants, hasLength(1));
+        expect(restored.currencyGrants.single.currency.gold, 15);
+        expect(restored.currencyGrants.single.source, GrantSource.background);
+
+        expect(restored.backgroundPersonalityChoices, hasLength(2));
+        expect(
+          restored.backgroundPersonalityChoices.first.optionId,
+          'bounty_hunter.trait.1',
+        );
+        expect(
+          restored.backgroundPersonalityChoices.last.customText,
+          'Nunca abandonar um contrato justo.',
+        );
+      },
+    );
+  });
+
+  group('importação no banco', () {
+    late db.AppDatabase database;
+    late CharacterRepositoryImpl repository;
+
+    setUp(() {
+      database = db.AppDatabase.forTesting(NativeDatabase.memory());
+      repository = CharacterRepositoryImpl(database);
+    });
+
+    tearDown(() => database.close());
+
+    test('grava a ficha completa e religa inventário aos novos ids', () async {
+      final imported = await ImportCharacter(repository)(
+        CharacterJsonCodec.encode(_fullCharacter()),
+      );
+      final restored = await repository.findById(imported.id);
+
+      expect(restored, isNotNull);
+      expect(restored!.inventory, hasLength(3));
+      expect(restored.currencyGrants, hasLength(1));
+      expect(restored.backgroundPersonalityChoices, hasLength(2));
+
+      final weaponItem = restored.inventory.firstWhere(
+        (item) => item.linkedWeaponLocalId != null,
+      );
+      final magicItem = restored.inventory.firstWhere(
+        (item) => item.linkedMagicItemLocalId != null,
+      );
+      expect(weaponItem.linkedWeaponLocalId, restored.weapons.single.localId);
+      expect(
+        magicItem.linkedMagicItemLocalId,
+        restored.magicItems.single.localId,
+      );
     });
   });
 

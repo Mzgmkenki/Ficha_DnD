@@ -410,21 +410,29 @@ class CharacterRepositoryImpl implements CharacterRepository {
             );
       }
 
+      // O JSON usa os ids locais antigos somente como referências entre as
+      // listas. Ao criar a cópia, o banco gera ids novos; estes mapas religam
+      // o inventário às novas linhas em vez de manter referências inválidas.
+      final weaponIdMap = <int, int>{};
       for (final weapon in character.weapons) {
-        await _database
+        final insertedId = await _database
             .into(_database.characterWeapons)
             .insert(
               WeaponMapper.toInsert(characterId: character.id, weapon: weapon),
             );
+        final oldId = weapon.localId;
+        if (oldId != null) weaponIdMap[oldId] = insertedId;
       }
 
       // Antes os itens mágicos eram descartados silenciosamente aqui.
+      final magicItemIdMap = <int, int>{};
       for (final item in character.magicItems) {
         final insertedId = await _database
             .into(_database.characterMagicItems)
             .insert(
               MagicItemMapper.toInsert(characterId: character.id, item: item),
             );
+        if (item.localId > 0) magicItemIdMap[item.localId] = insertedId;
 
         for (final itemSpell in item.spells) {
           await _database
@@ -443,10 +451,23 @@ class CharacterRepositoryImpl implements CharacterRepository {
       }
 
       for (final item in character.inventory) {
+        final linkedWeaponId = item.linkedWeaponLocalId;
+        final linkedMagicItemId = item.linkedMagicItemLocalId;
+        final remapped = item.copyWith(
+          linkedWeaponLocalId:
+              linkedWeaponId == null ? null : weaponIdMap[linkedWeaponId],
+          linkedMagicItemLocalId:
+              linkedMagicItemId == null
+                  ? null
+                  : magicItemIdMap[linkedMagicItemId],
+        );
         await _database
             .into(_database.characterInventoryItems)
             .insert(
-              InventoryMapper.toInsert(characterId: character.id, item: item),
+              InventoryMapper.toInsert(
+                characterId: character.id,
+                item: remapped,
+              ),
             );
       }
 
