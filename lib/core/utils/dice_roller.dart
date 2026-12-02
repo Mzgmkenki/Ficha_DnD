@@ -72,10 +72,14 @@ class DiceRollResult {
   }
 }
 
-/// Rolador de dados. O [Random] é injetável para os testes poderem fixar a
-/// sequência.
+/// Rolador de dados.
+///
+/// Em uso normal, a entropia vem do gerador seguro do sistema operacional.
+/// Isso evita sequências repetidas por sementes previsíveis entre aberturas do
+/// aplicativo. O [Random] continua injetável para os testes fixarem resultados
+/// sem enfraquecer a fonte usada pelo jogador.
 class DiceRoller {
-  DiceRoller({Random? random}) : _random = random ?? Random();
+  DiceRoller({Random? random}) : _random = random ?? Random.secure();
 
   final Random _random;
 

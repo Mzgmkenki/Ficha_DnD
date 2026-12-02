@@ -50,6 +50,39 @@ void main() {
         expect(value, inInclusiveRange(1, 20));
       }
     });
+
+    test('duas fontes padrão não repetem a mesma sequência', () {
+      final first = DiceRoller();
+      final second = DiceRoller();
+
+      final firstSequence = [for (var i = 0; i < 32; i++) first.rollDie(20)];
+      final secondSequence = [for (var i = 0; i < 32; i++) second.rollDie(20)];
+
+      expect(firstSequence, isNot(secondSequence));
+    });
+
+    test('o mapeamento do d20 não favorece nenhuma faixa', () {
+      // Semente fixa deixa o teste reproduzível. A margem de 4% é muito maior
+      // que a oscilação esperada em 200 mil lançamentos, mas pequena o bastante
+      // para detectar um erro real de mapeamento ou uma face favorecida.
+      final roller = DiceRoller(random: Random(20261202));
+      final counts = List<int>.filled(20, 0);
+
+      for (var i = 0; i < 200000; i++) {
+        counts[roller.rollDie(20) - 1]++;
+      }
+
+      const expected = 10000;
+      for (var face = 0; face < counts.length; face++) {
+        expect(
+          counts[face],
+          inInclusiveRange(9600, 10400),
+          reason: 'face ${face + 1}: ${counts[face]} ocorrências',
+        );
+      }
+
+      expect(counts.reduce((a, b) => a + b), expected * 20);
+    });
   });
 
   group('rollD20 normal', () {
@@ -84,10 +117,10 @@ void main() {
 
   group('vantagem e desvantagem', () {
     test('vantagem rola dois dados e mantém o maior', () {
-      final result = _rollerOf([8, 17]).rollD20(
-        modifier: 3,
-        mode: RollMode.advantage,
-      );
+      final result = _rollerOf([
+        8,
+        17,
+      ]).rollD20(modifier: 3, mode: RollMode.advantage);
 
       expect(result.rolls, [8, 17]);
       expect(result.keptValue, 17);
@@ -97,10 +130,10 @@ void main() {
     });
 
     test('desvantagem rola dois dados e mantém o menor', () {
-      final result = _rollerOf([8, 17]).rollD20(
-        modifier: 3,
-        mode: RollMode.disadvantage,
-      );
+      final result = _rollerOf([
+        8,
+        17,
+      ]).rollD20(modifier: 3, mode: RollMode.disadvantage);
 
       expect(result.rolls, [8, 17]);
       expect(result.keptValue, 8);
@@ -109,8 +142,7 @@ void main() {
     });
 
     test('dados iguais não confundem o que foi mantido', () {
-      final result =
-          _rollerOf([12, 12]).rollD20(mode: RollMode.advantage);
+      final result = _rollerOf([12, 12]).rollD20(mode: RollMode.advantage);
 
       expect(result.keptValue, 12);
       expect(result.total, 12);
@@ -142,8 +174,7 @@ void main() {
 
     test('com vantagem, vale o dado mantido', () {
       // O 20 é descartado pela desvantagem: não é 20 natural.
-      final result =
-          _rollerOf([20, 3]).rollD20(mode: RollMode.disadvantage);
+      final result = _rollerOf([20, 3]).rollD20(mode: RollMode.disadvantage);
 
       expect(result.keptValue, 3);
       expect(result.isNaturalTwenty, isFalse);
@@ -160,12 +191,11 @@ void main() {
 
   group('roll de vários dados', () {
     test('soma os dados e o modificador', () {
-      final result = _rollerOf([3, 5, 2]).roll(
-        amount: 3,
-        sides: 6,
-        modifier: 1,
-        label: 'Dano',
-      );
+      final result = _rollerOf([
+        3,
+        5,
+        2,
+      ]).roll(amount: 3, sides: 6, modifier: 1, label: 'Dano');
 
       expect(result.rolls, [3, 5, 2]);
       expect(result.keptValue, 10);
@@ -177,10 +207,7 @@ void main() {
 
     test('recusa quantidade menor que 1', () {
       final roller = _rollerOf([1]);
-      expect(
-        () => roller.roll(amount: 0, sides: 6),
-        throwsArgumentError,
-      );
+      expect(() => roller.roll(amount: 0, sides: 6), throwsArgumentError);
     });
   });
 }
