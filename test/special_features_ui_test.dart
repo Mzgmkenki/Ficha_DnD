@@ -69,22 +69,23 @@ Future<_DialogOutcome> _openImprovementDialog(
   await tester.pumpWidget(
     MaterialApp(
       home: Builder(
-        builder: (context) => Scaffold(
-          body: Center(
-            child: ElevatedButton(
-              onPressed: () async {
-                outcome.draft = await showAbilityScoreImprovementDialog(
-                  context: context,
-                  current: current,
-                  slotLabel: 'Guerreiro 4',
-                  maximums: maximums,
-                );
-                outcome.finished = true;
-              },
-              child: const Text('abrir'),
+        builder:
+            (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () async {
+                    outcome.draft = await showAbilityScoreImprovementDialog(
+                      context: context,
+                      current: current,
+                      slotLabel: 'Guerreiro 4',
+                      maximums: maximums,
+                    );
+                    outcome.finished = true;
+                  },
+                  child: const Text('abrir'),
+                ),
+              ),
             ),
-          ),
-        ),
       ),
     ),
   );
@@ -176,14 +177,15 @@ Future<_FakeCharacterRepository> _pumpArmorClassPage(
         // Empilhada sobre a ficha, como na vida real: o salvar faz `pop`, e
         // sem rota embaixo o teste mediria um caminho que não existe.
         onGenerateRoute: (_) => null,
-        onGenerateInitialRoutes: (_) => [
-          MaterialPageRoute<void>(
-            builder: (_) => const Scaffold(body: Text('ficha')),
-          ),
-          MaterialPageRoute<void>(
-            builder: (_) => EditArmorClassPage(character: character),
-          ),
-        ],
+        onGenerateInitialRoutes:
+            (_) => [
+              MaterialPageRoute<void>(
+                builder: (_) => const Scaffold(body: Text('ficha')),
+              ),
+              MaterialPageRoute<void>(
+                builder: (_) => EditArmorClassPage(character: character),
+              ),
+            ],
       ),
     ),
   );
@@ -239,10 +241,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('asi-confirm')));
       await tester.pumpAndSettle();
 
-      expect(outcome.draft?.asIncreaseMap, {
-        'strength': 1,
-        'constitution': 1,
-      });
+      expect(outcome.draft?.asIncreaseMap, {'strength': 1, 'constitution': 1});
     });
 
     testWidgets('o terceiro atributo não aceita ponto', (tester) async {
@@ -292,10 +291,7 @@ void main() {
     });
 
     testWidgets('cancelar não devolve rascunho', (tester) async {
-      final outcome = await _openImprovementDialog(
-        tester,
-        current: flatScores,
-      );
+      final outcome = await _openImprovementDialog(tester, current: flatScores);
 
       await _tapPlus(tester, Ability.strength);
       await _tapPlus(tester, Ability.strength);
@@ -422,5 +418,49 @@ void main() {
       expect(find.byType(RadioGroup<String>), findsNothing);
       expect(find.text('Fórmula de CA'), findsNothing);
     });
+
+    testWidgets(
+      'armadura escolhida fora do equipamento da classe permanece salva',
+      (tester) async {
+        final fighter = characterFixture(
+          classLevels: const [ClassLevel(classId: 'fighter', level: 1)],
+          abilityScores: scoresWith(dexterity: 14),
+        );
+        final repository = await _pumpArmorClassPage(tester, fighter);
+
+        final selector = tester.widget<DropdownButtonFormField<String>>(
+          find.byKey(const ValueKey('armor-select')),
+        );
+        selector.onChanged!('studded_leather');
+        await tester.pumpAndSettle();
+
+        expect(find.text('CA 14'), findsOneWidget);
+
+        await tester.ensureVisible(find.text('Salvar CA 14'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Salvar CA 14'));
+        await tester.pumpAndSettle();
+
+        final saved = repository.updated!;
+        final armor = saved.inventory.singleWhere(
+          (item) => item.itemId == 'studded_leather',
+        );
+        expect(armor.name, 'Couro batido');
+        expect(armor.equipped, isTrue);
+        expect(saved.combatStats.armorClass, 14);
+
+        // Descarta o Navigator anterior: depois do salvar ele ficou na rota
+        // "ficha", e reutilizá-lo esconderia a nova página que queremos abrir.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await _pumpArmorClassPage(tester, saved);
+
+        expect(find.text('CA 14'), findsOneWidget);
+        final reopened = tester.widget<DropdownButtonFormField<String>>(
+          find.byKey(const ValueKey('armor-select')),
+        );
+        expect(reopened.initialValue, 'studded_leather');
+      },
+    );
   });
 }

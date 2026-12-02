@@ -10,6 +10,7 @@ import 'package:dnd_ficha_app/features/character/domain/services/armor_class_opt
 import 'package:dnd_ficha_app/features/character/domain/services/feature_formula.dart';
 import 'package:dnd_ficha_app/features/character/domain/services/owned_armor.dart';
 import 'package:dnd_ficha_app/features/character/domain/services/special_feature_resolver.dart';
+import 'package:dnd_ficha_app/features/character/domain/value_objects/item_category.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -38,6 +39,7 @@ class _EditArmorClassPageState extends ConsumerState<EditArmorClassPage> {
   /// armadura tinha produzido o número.
   late String _armorId;
   late bool _hasShield;
+
   /// Bônus digitado à mão.
   ///
   /// Começa no que está gravado na ficha, não em zero: antes o campo voltava
@@ -60,6 +62,15 @@ class _EditArmorClassPageState extends ConsumerState<EditArmorClassPage> {
   /// a CA: duas gravações separadas poderiam deixar a armadura equipada com o
   /// número antigo.
   late List<InventoryItem> _inventory;
+
+  /// Armadura criada por uma escolha feita nesta abertura da tela.
+  ///
+  /// O seletor oferece a tabela completa, inclusive peças que ainda não
+  /// estavam no inventário. Antes elas entravam apenas na prévia da CA e
+  /// desapareciam ao salvar. Guardar o id permite substituir esse rascunho se
+  /// o jogador mudar de ideia antes de confirmar, sem acumular armaduras que
+  /// ele apenas experimentou no seletor.
+  String? _armorAddedInThisEdit;
 
   AbilityScores get _scores => widget.character.abilityScores;
 
@@ -102,7 +113,10 @@ class _EditArmorClassPageState extends ConsumerState<EditArmorClassPage> {
     // característica existirem.
     final features = ref
         .watch(resolvedFeaturesProvider(widget.character))
-        .maybeWhen(data: (value) => value, orElse: () => ResolvedFeatures.empty);
+        .maybeWhen(
+          data: (value) => value,
+          orElse: () => ResolvedFeatures.empty,
+        );
 
     return _body(context, features);
   }
@@ -134,13 +148,16 @@ class _EditArmorClassPageState extends ConsumerState<EditArmorClassPage> {
       hasShield: _hasShield,
       otherBonus: _otherBonus,
       armorMagicBonus:
-          blockReason == null && featureBase == null ? _magicBonusFor(armor) : 0,
+          blockReason == null && featureBase == null
+              ? _magicBonusFor(armor)
+              : 0,
       alternateBase: featureBase,
     );
 
     final owned = OwnedArmor.from(_inventory);
-    final featureFormulas =
-        formulas.where((item) => !item.isEquipment).toList(growable: false);
+    final featureFormulas = formulas
+        .where((item) => !item.isEquipment)
+        .toList(growable: false);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Calcular CA')),
@@ -181,8 +198,7 @@ class _EditArmorClassPageState extends ConsumerState<EditArmorClassPage> {
               },
               child: Column(
                 children: [
-                  for (final option in formulas)
-                    _FormulaTile(option: option),
+                  for (final option in formulas) _FormulaTile(option: option),
                 ],
               ),
             ),
@@ -246,16 +262,10 @@ class _EditArmorClassPageState extends ConsumerState<EditArmorClassPage> {
 
               setState(() {
                 _armorId = value;
-                // Mantém o inventário coerente com o seletor: escolher aqui
-                // uma armadura que o personagem possui equipa aquela peça, e
-                // escolher outra desequipa — senão a tela mostraria uma
-                // armadura e a ficha guardaria outra.
-                _inventory =
-                    OwnedArmor.equipWearable(
-                      inventory: _inventory,
-                      piece: _findOwnedWearable(value),
-                      abilityScores: _scores,
-                    ).inventory;
+                // Mantém o inventário coerente com o seletor: equipa a peça
+                // existente ou inclui a armadura padrão que foi escolhida.
+                // Assim a ficha salva a mesma origem usada na prévia da CA.
+                _inventory = _selectArmor(value);
               });
             },
           ),
@@ -325,9 +335,8 @@ class _EditArmorClassPageState extends ConsumerState<EditArmorClassPage> {
           ],
           const SizedBox(height: 24),
           FilledButton.icon(
-            onPressed: _saving
-                ? null
-                : () => _save(result.total, selectedFormula?.id),
+            onPressed:
+                _saving ? null : () => _save(result.total, selectedFormula?.id),
             icon:
                 _saving
                     ? const SizedBox(
@@ -369,11 +378,64 @@ class _EditArmorClassPageState extends ConsumerState<EditArmorClassPage> {
     return best ?? formulas.first;
   }
 
-  OwnedArmorPiece? _findOwnedWearable(String armorId) {
-    for (final piece in OwnedArmor.wearables(_inventory)) {
+  OwnedArmorPiece? _findOwnedWearable(String armorId) =>
+      _findOwnedWearableIn(_inventory, armorId);
+
+  OwnedArmorPiece? _findOwnedWearableIn(
+    List<InventoryItem> inventory,
+    String armorId,
+  ) {
+    for (final piece in OwnedArmor.wearables(inventory)) {
       if (piece.armor?.id == armorId) return piece;
     }
     return null;
+  }
+
+  List<InventoryItem> _selectArmor(String armorId) {
+    var next = _inventory;
+
+    final previousDraft = _armorAddedInThisEdit;
+    if (previousDraft != null && previousDraft != armorId) {
+      next = [
+        for (final item in next)
+          if (!(item.localId == null &&
+              item.category == ItemCategory.armor &&
+              item.itemId == previousDraft))
+            item,
+      ];
+      _armorAddedInThisEdit = null;
+    }
+
+    if (armorId == ArmorOption.all.first.id) {
+      return OwnedArmor.equipWearable(
+        inventory: next,
+        piece: null,
+        abilityScores: _scores,
+      ).inventory;
+    }
+
+    var piece = _findOwnedWearableIn(next, armorId);
+    if (piece == null) {
+      final armor = ArmorOption.fromId(armorId);
+      if (armor == null || armor.category == ArmorCategory.none) return next;
+
+      next = [
+        ...next,
+        InventoryItem(
+          itemId: armor.id,
+          name: armor.name,
+          category: ItemCategory.armor,
+        ),
+      ];
+      _armorAddedInThisEdit = armorId;
+      piece = _findOwnedWearableIn(next, armorId);
+    }
+
+    return OwnedArmor.equipWearable(
+      inventory: next,
+      piece: piece,
+      abilityScores: _scores,
+    ).inventory;
   }
 
   /// Equipa ou guarda uma peça da lista de possuídos.
